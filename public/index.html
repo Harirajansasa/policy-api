@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Policy API Console</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --text: #1d2330; --muted: #64708a; --line: #e2e6ee;
+    --accent: #2457d6; --accent-text: #fff; --ok: #1a7f4b; --warn: #b26a00; --bad: #b3261e;
+    --code: #f1f3f7;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12151c; --card: #1b202b; --text: #e6e9f0; --muted: #98a2b8; --line: #2c3342;
+      --accent: #6b94ff; --accent-text: #0c1020; --ok: #4cc38a; --warn: #e0a243; --bad: #ff8a80;
+      --code: #232a38;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { padding: 20px 16px 8px; max-width: 980px; margin: 0 auto; }
+  header h1 { margin: 0; font-size: 1.4rem; }
+  header p { margin: 4px 0 0; color: var(--muted); }
+  main { max-width: 980px; margin: 0 auto; padding: 8px 16px 48px; }
+  h2.task { font-size: 1.1rem; margin: 28px 0 10px; padding-bottom: 6px; border-bottom: 2px solid var(--accent); }
+  section.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 14px; }
+  section.card h3 { margin: 0 0 4px; font-size: 1rem; }
+  .hint { margin: 0 0 12px; color: var(--muted); font-size: .85rem; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
+  label { display: flex; flex-direction: column; gap: 4px; font-size: .8rem; color: var(--muted); }
+  input, textarea, select { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+  textarea { width: 100%; min-height: 64px; resize: vertical; }
+  button { font: inherit; font-weight: 600; background: var(--accent); color: var(--accent-text); border: 0; border-radius: 6px; padding: 9px 16px; cursor: pointer; }
+  button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+  button:disabled { opacity: .55; cursor: wait; }
+  pre.out { background: var(--code); border-radius: 6px; padding: 10px 12px; margin: 12px 0 0; overflow: auto; font-size: .82rem; max-height: 220px; display: none; }
+  pre.out.show { display: block; }
+  pre.out.err { color: var(--bad); }
+  .tablewrap { overflow-x: auto; margin-top: 12px; }
+  table { border-collapse: collapse; width: 100%; font-size: .85rem; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { color: var(--muted); font-weight: 600; font-size: .75rem; text-transform: uppercase; letter-spacing: .03em; }
+  td.wrap { white-space: normal; min-width: 160px; }
+  .summary { margin-top: 10px; color: var(--muted); font-size: .85rem; }
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: .75rem; font-weight: 600; border: 1px solid currentColor; }
+  .badge.pending { color: var(--warn); } .badge.done { color: var(--ok); } .badge.processing { color: var(--accent); }
+  .cpu-top { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+  .cpu-val { font-size: 2rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .bar { position: relative; height: 12px; background: var(--code); border-radius: 99px; margin: 10px 0 6px; overflow: hidden; }
+  .bar > span { display: block; height: 100%; width: 0; background: var(--ok); transition: width .4s, background .4s; }
+  .bar > i { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--bad); }
+  .status { font-size: .85rem; color: var(--muted); }
+  .status.bad { color: var(--bad); }
+  @media (max-width: 520px) { button { width: 100%; } .row > label { flex: 1 1 100%; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Policy API Console</h1>
+  <p>A simple front end for the two assessment tasks</p>
+</header>
+
+<main>
+  <h2 class="task">Task 1 &mdash; Policy data</h2>
+
+  <section class="card">
+    <h3>Upload CSV / XLSX</h3>
+    <p class="hint">POST /api/upload &middot; processed in a worker thread</p>
+    <form id="uploadForm" class="row">
+      <label>File
+        <input type="file" id="file" accept=".csv,.xlsx,.xls" required>
+      </label>
+      <button id="uploadBtn" type="submit">Upload</button>
+    </form>
+    <pre id="uploadOut" class="out"></pre>
+  </section>
+
+  <section class="card">
+    <h3>Search policies by username</h3>
+    <p class="hint">GET /api/policies/search?username=&hellip; &middot; matches the user's first name, case-insensitive</p>
+    <form id="searchForm" class="row">
+      <label>Username
+        <input type="text" id="username" placeholder="e.g. Lura" required>
+      </label>
+      <button type="submit">Search</button>
+    </form>
+    <div id="searchSummary" class="summary"></div>
+    <div id="searchTable" class="tablewrap"></div>
+  </section>
+
+  <section class="card">
+    <h3>Aggregated policies per user</h3>
+    <p class="hint">GET /api/policies/aggregate &middot; policy count and total premium for each user</p>
+    <div class="row">
+      <button id="aggBtn" type="button">Load aggregate</button>
+      <button id="aggAll" type="button" class="secondary" style="display:none">Show all</button>
+    </div>
+    <div id="aggSummary" class="summary"></div>
+    <div id="aggTable" class="tablewrap"></div>
+  </section>
+
+  <h2 class="task">Task 2 &mdash; Server monitor and scheduled messages</h2>
+
+  <section class="card">
+    <h3>Live CPU</h3>
+    <p class="hint">GET /api/health/cpu &middot; refreshes every 2 seconds &middot; the server restarts itself when CPU stays at or above the limit</p>
+    <div class="cpu-top">
+      <span class="cpu-val" id="cpuVal">--</span>
+      <span class="status" id="cpuMeta"></span>
+    </div>
+    <div class="bar"><span id="cpuBar"></span><i id="cpuLimit"></i></div>
+    <div class="status" id="cpuStatus">Connecting&hellip;</div>
+  </section>
+
+  <section class="card">
+    <h3>Schedule a message</h3>
+    <p class="hint">POST /api/messages &middot; the message is inserted into the database at that day and time</p>
+    <form id="msgForm">
+      <label>Message
+        <textarea id="msgText" placeholder="Message to insert later" required></textarea>
+      </label>
+      <div class="row" style="margin-top:10px">
+        <label>Day (weekday or date)
+          <input type="text" id="msgDay" list="days" placeholder="Monday or 2026-12-25" required>
+          <datalist id="days">
+            <option>Monday</option><option>Tuesday</option><option>Wednesday</option><option>Thursday</option>
+            <option>Friday</option><option>Saturday</option><option>Sunday</option>
+          </datalist>
+        </label>
+        <label>or pick a date
+          <input type="date" id="msgDate">
+        </label>
+        <label>Time (24-hour)
+          <input type="time" id="msgTime" required>
+        </label>
+        <button id="msgBtn" type="submit">Schedule</button>
+        <button id="soonBtn" type="button" class="secondary">Fill: 2 minutes from now</button>
+      </div>
+    </form>
+    <pre id="msgOut" class="out"></pre>
+  </section>
+
+  <section class="card">
+    <div class="row" style="justify-content:space-between; align-items:center">
+      <div>
+        <h3>Scheduled messages</h3>
+        <p class="hint" style="margin:0">GET /api/messages/scheduled &middot; refreshes every 5 seconds</p>
+      </div>
+      <button id="refreshLists" type="button" class="secondary">Refresh</button>
+    </div>
+    <div id="schedTable" class="tablewrap"></div>
+  </section>
+
+  <section class="card">
+    <h3>Inserted messages</h3>
+    <p class="hint">GET /api/messages &middot; messages the scheduler has already written to the database</p>
+    <div id="msgTable" class="tablewrap"></div>
+  </section>
+</main>
+
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+
+  // ---------- helpers (all text is set with textContent, so nothing user-supplied is parsed as HTML) ----------
+  function el(tag, text, cls) {
+    const e = document.createElement(tag);
+    if (text !== undefined && text !== null) e.textContent = text;
+    if (cls) e.className = cls;
+    return e;
+  }
+  function buildTable(headers, rows) {
+    const t = el('table');
+    const hr = el('tr');
+    headers.forEach((h) => hr.appendChild(el('th', h)));
+    t.appendChild(el('thead')).appendChild(hr);
+    const body = el('tbody');
+    rows.forEach((cells) => {
+      const tr = el('tr');
+      cells.forEach((c) => {
+        let td;
+        if (c instanceof Node) { td = el('td'); td.appendChild(c); }
+        else if (c && typeof c === 'object' && c.wrap) { td = el('td', c.text, 'wrap'); }
+        else td = el('td', c === null || c === undefined || c === '' ? '-' : c);
+        tr.appendChild(td);
+      });
+      body.appendChild(tr);
+    });
+    t.appendChild(body);
+    return t;
+  }
+  function setTable(container, headers, rows, emptyText) {
+    container.replaceChildren();
+    if (!rows.length) { container.appendChild(el('div', emptyText, 'summary')); return; }
+    container.appendChild(buildTable(headers, rows));
+  }
+  function showOut(pre, data, isError) {
+    pre.textContent = typeof data === 'string' ? data : JSON.stringify(data, null, 2);
+    pre.className = 'out show' + (isError ? ' err' : '');
+  }
+  const day = (d) => (d ? new Date(d).toISOString().slice(0, 10) : '');
+  const local = (d) => (d ? new Date(d).toLocaleString() : '');
+  const money = (n) => (typeof n === 'number' ? n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '');
+  async function api(path, opts) {
+    const res = await fetch(path, opts);
+    let data = null;
+    try { data = await res.json(); } catch (e) { /* non-JSON body */ }
+    if (!res.ok) throw Object.assign(new Error((data && data.error) || 'Request failed (' + res.status + ')'), { data });
+    return data;
+  }
+
+  // ---------- Task 1: upload ----------
+  $('uploadForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const file = $('file').files[0];
+    if (!file) return;
+    const body = new FormData();
+    body.append('file', file);
+    $('uploadBtn').disabled = true;
+    showOut($('uploadOut'), 'Uploading and processing, please wait...');
+    try {
+      showOut($('uploadOut'), await api('/api/upload', { method: 'POST', body }));
+    } catch (err) {
+      showOut($('uploadOut'), err.message, true);
+    } finally {
+      $('uploadBtn').disabled = false;
+    }
+  });
+
+  // ---------- Task 1: search ----------
+  $('searchForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const name = $('username').value.trim();
+    if (!name) return;
+    $('searchSummary').textContent = 'Searching...';
+    try {
+      const data = await api('/api/policies/search?username=' + encodeURIComponent(name));
+      $('searchSummary').textContent = data.count + ' policy(ies) found for "' + name + '"';
+      setTable($('searchTable'),
+        ['Policy number', 'User', 'Email', 'Category (LOB)', 'Carrier', 'Start', 'End', 'Premium'],
+        data.policies.map((p) => [
+          p.policyNumber,
+          p.userId && p.userId.firstName,
+          p.userId && p.userId.email,
+          p.policyCategoryId && p.policyCategoryId.categoryName,
+          p.companyCollectionId && p.companyCollectionId.companyName,
+          day(p.policyStartDate), day(p.policyEndDate), money(p.premiumAmount),
+        ]),
+        'No policies match that username. Upload the CSV first if you have not yet.');
+    } catch (err) {
+      $('searchSummary').textContent = 'Error: ' + err.message;
+      $('searchTable').replaceChildren();
+    }
+  });
+
+  // ---------- Task 1: aggregate ----------
+  const AGG_PREVIEW = 25;
+  let aggUsers = [];
+  function renderAgg(all) {
+    const rows = (all ? aggUsers : aggUsers.slice(0, AGG_PREVIEW)).map((u) => [
+      u.firstName, u.email, String(u.totalPolicies), money(u.totalPremium),
+    ]);
+    setTable($('aggTable'), ['User', 'Email', 'Policies', 'Total premium'], rows,
+      'No data yet. Upload the CSV first.');
+    const hidden = aggUsers.length - rows.length;
+    $('aggAll').style.display = hidden > 0 ? '' : 'none';
+    $('aggAll').textContent = 'Show all ' + aggUsers.length;
+  }
+  $('aggBtn').addEventListener('click', async () => {
+    $('aggSummary').textContent = 'Loading...';
+    try {
+      const data = await api('/api/policies/aggregate');
+      aggUsers = data.users;
+      const total = aggUsers.reduce((s, u) => s + u.totalPolicies, 0);
+      $('aggSummary').textContent = data.count + ' users, ' + total + ' policies in total';
+      renderAgg(false);
+    } catch (err) {
+      $('aggSummary').textContent = 'Error: ' + err.message;
+    }
+  });
+  $('aggAll').addEventListener('click', () => renderAgg(true));
+
+  // ---------- Task 2: live CPU ----------
+  async function pollCpu() {
+    try {
+      const c = await api('/api/health/cpu');
+      const pct = Math.max(0, c.cpuPercent || 0);
+      $('cpuVal').textContent = pct.toFixed(1) + '%';
+      $('cpuMeta').textContent = 'limit ' + c.thresholdPercent + '% | over limit: ' + c.samplesOverThreshold + ' of ' + c.sustainSamples + ' samples';
+      const bar = $('cpuBar');
+      bar.style.width = Math.min(100, pct) + '%';
+      bar.style.background = pct >= c.thresholdPercent ? 'var(--bad)' : pct >= c.thresholdPercent * 0.7 ? 'var(--warn)' : 'var(--ok)';
+      $('cpuLimit').style.left = Math.min(100, c.thresholdPercent) + '%';
+      $('cpuStatus').textContent = 'Updated ' + new Date().toLocaleTimeString();
+      $('cpuStatus').className = 'status';
+    } catch (err) {
+      $('cpuStatus').textContent = 'Server unreachable. It may be restarting; this page will reconnect on its own.';
+      $('cpuStatus').className = 'status bad';
+    }
+  }
+  pollCpu();
+  setInterval(pollCpu, 2000);
+
+  // ---------- Task 2: schedule a message ----------
+  $('msgDate').addEventListener('change', () => { if ($('msgDate').value) $('msgDay').value = $('msgDate').value; });
+  $('soonBtn').addEventListener('click', () => {
+    const t = new Date(Date.now() + 2 * 60 * 1000);
+    const p = (n) => String(n).padStart(2, '0');
+    $('msgDay').value = t.getFullYear() + '-' + p(t.getMonth() + 1) + '-' + p(t.getDate());
+    $('msgTime').value = p(t.getHours()) + ':' + p(t.getMinutes());
+  });
+  $('msgForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    $('msgBtn').disabled = true;
+    try {
+      const data = await api('/api/messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: $('msgText').value, day: $('msgDay').value, time: $('msgTime').value }),
+      });
+      showOut($('msgOut'), data);
+      $('msgText').value = '';
+      loadLists();
+    } catch (err) {
+      showOut($('msgOut'), err.message, true);
+    } finally {
+      $('msgBtn').disabled = false;
+    }
+  });
+
+  // ---------- Task 2: lists ----------
+  async function loadLists() {
+    try {
+      const sched = await api('/api/messages/scheduled');
+      setTable($('schedTable'), ['Message', 'Day', 'Time', 'Runs at (your time)', 'Status'],
+        sched.map((s) => [{ wrap: true, text: s.message }, s.day, s.time, local(s.runAt), el('span', s.status, 'badge ' + s.status)]),
+        'Nothing scheduled yet.');
+    } catch (err) {
+      $('schedTable').replaceChildren(el('div', 'Could not load: ' + err.message, 'summary'));
+    }
+    try {
+      const msgs = await api('/api/messages');
+      setTable($('msgTable'), ['Message', 'Inserted for (your time)'],
+        msgs.map((m) => [{ wrap: true, text: m.message }, local(m.insertedForTime)]),
+        'No messages inserted yet. They appear here once their scheduled time arrives.');
+    } catch (err) {
+      $('msgTable').replaceChildren(el('div', 'Could not load: ' + err.message, 'summary'));
+    }
+  }
+  $('refreshLists').addEventListener('click', loadLists);
+  loadLists();
+  setInterval(loadLists, 5000);
+})();
+</script>
+</body>
+</html>
